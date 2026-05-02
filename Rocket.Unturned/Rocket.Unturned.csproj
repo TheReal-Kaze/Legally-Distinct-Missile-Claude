@@ -126,6 +126,7 @@
     <Compile Include="Commands\CommandI.cs" />
     <Compile Include="Commands\CommandInvestigate.cs" />
     <Compile Include="Commands\CommandP.cs" />
+    <Compile Include="Commands\CommandRM.cs" />
     <Compile Include="Commands\CommandRocket.cs" />
     <Compile Include="Commands\CommandTp.cs" />
     <Compile Include="Commands\CommandTphere.cs" />

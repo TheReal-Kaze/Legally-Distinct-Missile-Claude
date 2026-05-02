@@ -1,8 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Collections.ObjectModel;
-using UnityEngine;
 using Rocket.API;
 using System.Text.RegularExpressions;
 using System.Reflection;
@@ -15,7 +14,7 @@ using Rocket.API.Serialisation;
 
 namespace Rocket.Core.Commands
 {
-    public class RocketCommandManager : MonoBehaviour
+    public class RocketCommandManager
     {
         private readonly List<RegisteredRocketCommand> commands = new List<RegisteredRocketCommand>();
         internal List<RocketCommandCooldown> cooldown = new List<RocketCommandCooldown>();
@@ -31,7 +30,7 @@ namespace Rocket.Core.Commands
             checkCommandMappings();
         }
 
-        private void Awake()
+        public void Initialize()
         {
             Commands = commands.AsReadOnly();
             commandMappings = new XMLFileAsset<RocketCommands>(Environment.CommandsFile);
@@ -80,8 +79,9 @@ namespace Rocket.Core.Commands
 
         public IRocketCommand GetCommand(string command)
         {
-            IRocketCommand foundCommand = commands.Where(c => c.Name.ToLower() == command.ToLower()).FirstOrDefault();
-            if(foundCommand == null) commands.Where(c => c.Aliases.Select(a => a.ToLower()).Contains(command.ToLower())).FirstOrDefault();
+            string lowerCommand = command.ToLower();
+            IRocketCommand foundCommand = commands.Where(c => c.Name.ToLower() == lowerCommand).FirstOrDefault();
+            if(foundCommand == null) foundCommand = commands.Where(c => c.Aliases.Select(a => a.ToLower()).Contains(lowerCommand)).FirstOrDefault();
             return foundCommand;
         }
 
@@ -174,7 +174,6 @@ namespace Rocket.Core.Commands
             double timeSinceExecution = (DateTime.Now - c.CommandRequested).TotalSeconds;
             if (c.ApplyingPermission.Cooldown <= timeSinceExecution)
             {
-                //Cooldown has it expired
                 cooldown.Remove(c);
                 return -1;
             }
@@ -201,7 +200,7 @@ namespace Rocket.Core.Commands
 
             if (commandParts.Length != 0)
             {
-                name = commandParts[0];
+                string name = commandParts[0];
                 string[] parameters = commandParts.Skip(1).ToArray();
                 if (player == null) player = new ConsolePlayer();
                 IRocketCommand rocketCommand = GetCommand(name);
@@ -331,7 +330,7 @@ namespace Rocket.Core.Commands
                 }
             }
         }
-        
+
         public class RegisteredRocketCommand : IRocketCommand
         {
             public Type Type;

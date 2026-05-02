@@ -31,12 +31,12 @@ namespace Rocket.Core.Assets
 
         public virtual void Load(AssetLoaded<T> callback = null)
         {
-            callback(this);
+            if (callback != null) callback(this);
         }
 
         public virtual void Unload(AssetUnloaded<T> callback = null)
         {
-            callback(this);
+            if (callback != null) callback(this);
         }
     }
 }

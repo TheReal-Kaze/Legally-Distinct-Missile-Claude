@@ -1,60 +1,55 @@
-﻿using Rocket.API;
+using Rocket.API;
 using Rocket.API.Serialisation;
 using Rocket.Core.Assets;
 using Rocket.Core.Logging;
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 
 namespace Rocket.Core.Permissions
 {
-    public sealed class RocketPermissionsManager : MonoBehaviour, IRocketPermissionsProvider
+    public sealed class RocketPermissionsManager : IRocketPermissionsProvider
     {
         private RocketPermissionsHelper helper;
 
-        private void Start()
+        public void Initialize()
         {
             try
             {
                 if (R.Settings.Instance.WebPermissions.Enabled)
                 {
-                    lastWebPermissionsUpdate = DateTime.Now;
                     helper = new RocketPermissionsHelper(new WebXMLFileAsset<RocketPermissions>(new Uri(R.Settings.Instance.WebPermissions.Url + "?instance=" + R.Implementation.InstanceId)));
-                    updateWebPermissions = true;
+                    R.Instance.StartCoroutine(WebPermissionsPollingCoroutine());
                 }
                 else
                 {
                     helper = new RocketPermissionsHelper(new XMLFileAsset<RocketPermissions>(Environment.PermissionFile));
                 }
-
             }
             catch (Exception ex)
             {
                 Logging.Logger.LogException(ex);
             }
         }
-        
-        private bool updateWebPermissions = false;
-        private DateTime lastWebPermissionsUpdate;
 
-        private void FixedUpdate()
+        private IEnumerator WebPermissionsPollingCoroutine()
         {
-            try
+            while (true)
             {
-                if (updateWebPermissions && R.Settings.Instance.WebPermissions.Interval > 0 && (DateTime.Now - lastWebPermissionsUpdate) > TimeSpan.FromSeconds(R.Settings.Instance.WebPermissions.Interval))
-                {
-                    lastWebPermissionsUpdate = DateTime.Now;
-                    updateWebPermissions = false;
-                    helper.permissions.Load((IAsset<RocketPermissions> asset) => {
-                        updateWebPermissions = true;
-                    });
-                }
-            }
+                float interval = R.Settings.Instance.WebPermissions.Interval;
+                if (interval <= 0) yield break;
 
-            catch (Exception ex)
-            {
-                Logging.Logger.LogException(ex);
+                yield return new WaitForSeconds(interval);
+
+                try
+                {
+                    helper.permissions.Load((IAsset<RocketPermissions> asset) => { });
+                }
+                catch (Exception ex)
+                {
+                    Logging.Logger.LogException(ex);
+                }
             }
         }
 

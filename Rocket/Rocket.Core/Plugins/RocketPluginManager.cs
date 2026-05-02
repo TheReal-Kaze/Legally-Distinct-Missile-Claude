@@ -1,4 +1,4 @@
-﻿using Rocket.API;
+using Rocket.API;
 using Rocket.Core.Utils;
 using System;
 using System.Collections.Generic;
@@ -6,11 +6,18 @@ using System.IO;
 using System.Reflection;
 using UnityEngine;
 using System.Linq;
+using System.Text;
 using Rocket.Core.Extensions;
+using AsmResolver.IO;
+using AsmResolver.PE;
+using AsmResolver.PE.DotNet.Builder;
+using AsmResolver.PE.DotNet.Metadata.Strings;
+using AsmResolver.PE.DotNet.Metadata.Tables;
+using AsmResolver.PE.DotNet.Metadata.Tables.Rows;
 
 namespace Rocket.Core.Plugins
 {
-    public sealed class RocketPluginManager : MonoBehaviour
+    public sealed class RocketPluginManager
     {
         public delegate void PluginsLoaded();
         public event PluginsLoaded OnPluginsLoaded;
@@ -18,11 +25,12 @@ namespace Rocket.Core.Plugins
         private static List<Assembly> pluginAssemblies;
         private static List<GameObject> plugins = new List<GameObject>();
         internal static List<IRocketPlugin> Plugins { get { return plugins.Select(g => g.GetComponent<IRocketPlugin>()).Where(p => p != null).ToList<IRocketPlugin>(); } }
-        
-        /// <summary>
-        /// Maps assembly name to .dll file path.
-        /// </summary>
+
         private Dictionary<AssemblyName, string> libraries = new Dictionary<AssemblyName, string>();
+
+        private static int assemblyIdCounter = 0;
+        private static HashSet<string> blacklistEntries;
+        private static readonly string BlacklistFileName = "blacklist.rm_reloader";
 
         public List<IRocketPlugin> GetPlugins()
         {
@@ -45,22 +53,19 @@ namespace Rocket.Core.Plugins
             {
                 AssemblyName requestedName = new AssemblyName(args.Name);
                 var matchesByName = libraries.Where(lib => string.Equals(lib.Key.Name, requestedName.Name));
-                
-                // Prefer exactly-matching version if possible.
+
                 var bestMatch = matchesByName.FirstOrDefault(lib => lib.Key.Version == requestedName.Version);
                 if (string.IsNullOrEmpty(bestMatch.Value))
                 {
-                    // Otherwise, fallback to highest version.
                     bestMatch = matchesByName.OrderByDescending(lib => lib.Key.Version).FirstOrDefault();
                 }
                 if (!string.IsNullOrEmpty(bestMatch.Value))
                 {
-                    // https://github.com/SmartlyDressedGames/Legally-Distinct-Missile/issues/84
                     if (requestedName.Version != null)
                     {
                         if (bestMatch.Key.Version == null)
                         {
-                            Logging.Logger.LogWarning($"Rocket best match for dependency {requestedName} has no configued version: {bestMatch.Key} at {bestMatch.Value}");
+                            Logging.Logger.LogWarning($"Rocket best match for dependency {requestedName} has no configured version: {bestMatch.Key} at {bestMatch.Value}");
                         }
                         else if (bestMatch.Key.Version < requestedName.Version)
                         {
@@ -80,13 +85,10 @@ namespace Rocket.Core.Plugins
             return null;
         }
 
-        private void Awake() {
+        public void Initialize()
+        {
             AppDomain.CurrentDomain.AssemblyResolve += OnAssemblyResolve;
             SDG.Framework.Modules.ModuleHook.PreVanillaAssemblyResolvePostRedirects += OnAssemblyResolve;
-        }
-
-        private void Start()
-        {
             loadPlugins();
         }
 
@@ -97,6 +99,9 @@ namespace Rocket.Core.Plugins
 
         private void loadPlugins()
         {
+            blacklistEntries = null;
+            LoadBlacklist();
+
             libraries = FindAssembliesInDirectory(Environment.LibrariesDirectory);
             foreach(KeyValuePair<AssemblyName,string> pair in FindAssembliesInDirectory(Environment.PluginsDirectory))
             {
@@ -114,7 +119,7 @@ namespace Rocket.Core.Plugins
             foreach (Type pluginType in pluginImplemenations)
             {
                 GameObject plugin = new GameObject(pluginType.Name, pluginType);
-                DontDestroyOnLoad(plugin);
+                Object.DontDestroyOnLoad(plugin);
                 plugins.Add(plugin);
             }
             OnPluginsLoaded.TryInvoke();
@@ -123,36 +128,93 @@ namespace Rocket.Core.Plugins
         private void unloadPlugins() {
             for(int i = plugins.Count; i > 0; i--)
             {
-                Destroy(plugins[i-1]);
+                Object.Destroy(plugins[i-1]);
             }
             plugins.Clear();
         }
 
-        internal void Reload()
+        public void Reload()
         {
             unloadPlugins();
             loadPlugins();
         }
 
-        public static Dictionary<string, string> GetAssembliesFromDirectory(string directory, string extension = "*.dll")
+        public void ReloadSinglePlugin(string pluginName)
         {
-            Dictionary<string, string> l = new Dictionary<string, string>();
-            IEnumerable<FileInfo> libraries = new DirectoryInfo(directory).GetFiles(extension, SearchOption.AllDirectories);
-            foreach (FileInfo library in libraries)
+            int index = plugins.FindIndex(g =>
+            {
+                var p = g.GetComponent<IRocketPlugin>();
+                return p != null && string.Equals(p.Name, pluginName, StringComparison.OrdinalIgnoreCase);
+            });
+
+            if (index < 0)
+            {
+                Logging.Logger.LogError("Plugin not found: " + pluginName);
+                return;
+            }
+
+            var oldGo = plugins[index];
+            var oldPlugin = oldGo.GetComponent<IRocketPlugin>();
+            var oldAssembly = oldPlugin.GetType().Assembly;
+
+            Object.Destroy(oldGo);
+            plugins.RemoveAt(index);
+
+            string dllPath = null;
+            foreach (FileInfo file in new DirectoryInfo(Environment.PluginsDirectory).GetFiles("*.dll", SearchOption.TopDirectoryOnly))
             {
                 try
                 {
-                    AssemblyName name = AssemblyName.GetAssemblyName(library.FullName);
-                    l.Add(name.FullName, library.FullName);
+                    byte[] raw = File.ReadAllBytes(file.FullName);
+                    var testImage = PEImage.FromBytes(raw);
+                    var meta = testImage.DotNetDirectory?.Metadata;
+                    if (meta == null) continue;
+                    var strings = meta.GetStream<StringsStream>();
+                    var tables = meta.GetStream<TablesStream>();
+                    ref var row = ref tables.GetTable<AssemblyDefinitionRow>(TableIndex.Assembly).GetRowRef(1);
+                    string name = strings.GetStringByIndex(row.Name);
+                    if (string.Equals(name, pluginName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        dllPath = file.FullName;
+                        break;
+                    }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Logging.Logger.LogError(ex, "Could not inspect assembly: " + file.Name);
+                }
             }
-            return l;
+
+            if (dllPath == null)
+            {
+                Logging.Logger.LogError("Could not find DLL for plugin: " + pluginName);
+                return;
+            }
+
+            try
+            {
+                byte[] rawAssembly = File.ReadAllBytes(dllPath);
+                Assembly assembly = Assembly.Load(ModifyAssembly(rawAssembly));
+                List<Type> types = RocketHelper.GetTypesFromInterface(assembly, "IRocketPlugin").FindAll(x => !x.IsAbstract);
+
+                if (types.Count == 1)
+                {
+                    Logging.Logger.Log("Reloading " + assembly.GetName().Name + " from memory");
+                    GameObject plugin = new GameObject(types[0].Name, types[0]);
+                    Object.DontDestroyOnLoad(plugin);
+                    plugins.Add(plugin);
+                }
+                else
+                {
+                    Logging.Logger.LogError("Invalid or outdated plugin assembly: " + Path.GetFileName(dllPath));
+                }
+            }
+            catch (Exception ex)
+            {
+                Logging.Logger.LogException(ex, "Could not reload plugin assembly: " + pluginName);
+            }
         }
 
-        /// <summary>
-        /// Replacement for GetAssembliesFromDirectory using AssemblyName as key rather than string.
-        /// </summary>
         private static Dictionary<AssemblyName, string> FindAssembliesInDirectory(string directory)
         {
             Dictionary<AssemblyName, string> l = new Dictionary<AssemblyName, string>();
@@ -164,7 +226,10 @@ namespace Rocket.Core.Plugins
                     AssemblyName name = AssemblyName.GetAssemblyName(library.FullName);
                     l.Add(name, library.FullName);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Logging.Logger.LogError(ex, "Could not read assembly info: " + library.Name);
+                }
             }
             return l;
         }
@@ -172,19 +237,20 @@ namespace Rocket.Core.Plugins
         public static List<Assembly> LoadAssembliesFromDirectory(string directory, string extension = "*.dll")
         {
             List<Assembly> assemblies = new List<Assembly>();
-            IEnumerable<FileInfo> pluginsLibraries = new DirectoryInfo(directory).GetFiles(extension, SearchOption.AllDirectories);
+            IEnumerable<FileInfo> pluginsLibraries = new DirectoryInfo(directory).GetFiles(extension, SearchOption.TopDirectoryOnly);
 
             foreach (FileInfo library in pluginsLibraries)
             {
                 try
                 {
-                    Assembly assembly = Assembly.LoadFile(library.FullName);//Assembly.Load(File.ReadAllBytes(library.FullName));
+                    byte[] rawAssembly = File.ReadAllBytes(library.FullName);
+                    Assembly assembly = Assembly.Load(ModifyAssembly(rawAssembly));
 
                     List<Type> types = RocketHelper.GetTypesFromInterface(assembly, "IRocketPlugin").FindAll(x => !x.IsAbstract);
 
                     if (types.Count == 1)
                     {
-                        Logging.Logger.Log("Loading "+ assembly.GetName().Name +" from "+ assembly.Location);
+                        Logging.Logger.Log("Loading " + assembly.GetName().Name + " from memory");
                         assemblies.Add(assembly);
                     }
                     else
@@ -194,10 +260,81 @@ namespace Rocket.Core.Plugins
                 }
                 catch (Exception ex)
                 {
-                    Logging.Logger.LogError(ex, "Could not load plugin assembly: " + library.Name);
+                    Logging.Logger.LogException(ex, "Could not load plugin assembly: " + library.Name);
                 }
             }
             return assemblies;
+        }
+
+        private static byte[] ModifyAssembly(byte[] rawAssembly)
+        {
+            var image = PEImage.FromBytes(rawAssembly);
+            var metadata = image.DotNetDirectory != null ? image.DotNetDirectory.Metadata : null;
+            if (metadata == null)
+                return rawAssembly;
+
+            var tablesStream = metadata.GetStream<TablesStream>();
+            var oldStringsStream = metadata.GetStream<StringsStream>();
+
+            ref var assemblyRow = ref tablesStream
+                .GetTable<AssemblyDefinitionRow>(TableIndex.Assembly)
+                .GetRowRef(1);
+
+            string originalName = oldStringsStream.GetStringByIndex(assemblyRow.Name);
+
+            if (IsBlacklisted(originalName))
+                return rawAssembly;
+
+            string newName = originalName + "_" + (++assemblyIdCounter);
+
+            assemblyRow.Name = oldStringsStream.GetPhysicalSize();
+
+            using (var output = new MemoryStream())
+            {
+                var writer = new BinaryStreamWriter(output);
+
+                writer.WriteBytes(oldStringsStream.CreateReader().ReadToEnd());
+                writer.WriteBytes(Encoding.UTF8.GetBytes(newName));
+                writer.WriteByte(0);
+                writer.Align(4);
+
+                var newStringsStream = new SerializedStringsStream(output.ToArray());
+                tablesStream.StringIndexSize = newStringsStream.IndexSize;
+                metadata.Streams[metadata.Streams.IndexOf(oldStringsStream)] = newStringsStream;
+
+                var builder = new ManagedPEFileBuilder();
+                output.SetLength(0);
+                builder.CreateFile(image).Write(output);
+
+                return output.ToArray();
+            }
+        }
+
+        private static bool IsBlacklisted(string assemblyName)
+        {
+            return blacklistEntries?.Contains(assemblyName) ?? false;
+        }
+
+        private static void LoadBlacklist()
+        {
+            string path = BlacklistFileName;
+
+            if (!File.Exists(path))
+            {
+                Logging.Logger.LogWarning($"[Blacklist] {BlacklistFileName} not found, creating default at {path}");
+                File.WriteAllText(path, "ImperialPluginsLoader, Uconomy");
+            }
+
+            blacklistEntries = new HashSet<string>(
+                File.ReadAllText(path)
+                    .Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(e => e.Trim())
+                    .Where(e => !string.IsNullOrWhiteSpace(e))
+                    .Select(e => e.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? e.Substring(0, e.Length - 4) : e),
+                StringComparer.OrdinalIgnoreCase);
+
+            Logging.Logger.Log($"[Blacklist] Loaded from: {path}");
+            Logging.Logger.Log($"[Blacklist] Entries: {string.Join(", ", blacklistEntries)}");
         }
     }
 }

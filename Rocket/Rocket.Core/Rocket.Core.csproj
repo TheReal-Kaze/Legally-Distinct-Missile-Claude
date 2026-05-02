@@ -52,6 +52,9 @@
     <ApplicationManifest>Rocket.Core.nuspec</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="AsmResolver.PE" Version="5.5.1" />
+  </ItemGroup>
+  <ItemGroup>
     <Reference Include="Assembly-CSharp">
       <HintPath>..\..\Rocket.Unturned\lib\Assembly-CSharp.dll</HintPath>
       <Private>False</Private>

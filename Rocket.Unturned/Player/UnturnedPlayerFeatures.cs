@@ -91,7 +91,7 @@ namespace Rocket.Unturned.Player
                 string username = Player.CharacterName;
                 System.Text.RegularExpressions.Regex regex = new System.Text.RegularExpressions.Regex(U.Settings.Instance.CharacterNameValidationRule);
                 System.Text.RegularExpressions.Match match = regex.Match(username);
-                if (match.Groups[0].Length != username.Length)
+                if (!match.Success || match.Groups[0].Length != username.Length)
                 {
                     Provider.kick(Player.CSteamID, U.Translate("invalid_character_name"));
                 }

@@ -1,4 +1,4 @@
-﻿using Rocket.API;
+using Rocket.API;
 using Rocket.API.Collections;
 using Rocket.API.Extensions;
 using Rocket.Core.Assets;
@@ -22,10 +22,10 @@ namespace Rocket.Core.Plugins
             string configurationFile = Path.Combine(Directory, string.Format(Core.Environment.PluginConfigurationFileTemplate, Name));
 
             string url = "";
-            
+
             if (Core.R.Settings.Instance.WebConfigurations.Enabled) {
                 url = string.Format(Environment.WebConfigurationTemplate, Core.R.Settings.Instance.WebConfigurations.Url, Name, R.Implementation.InstanceId);
-            }else if (File.Exists(configurationFile)) { 
+            }else if (File.Exists(configurationFile)) {
                 url = File.ReadAllLines(configurationFile).First().Trim();
             }
 
@@ -78,15 +78,24 @@ namespace Rocket.Core.Plugins
             }
         }
 
+        private static bool IsDefaultTranslationsOverridden(Type pluginType)
+        {
+            var prop = pluginType.GetProperty(nameof(DefaultTranslations));
+            return prop != null && prop.DeclaringType != typeof(RocketPlugin);
+        }
+
         public RocketPlugin()
         {
             Assembly = GetType().Assembly;
             Name = Assembly.GetName().Name;
-            Directory = Path.Combine(Core.Environment.PluginsDirectory, Name); // String.Format(Core.Environment.PluginDirectory, Name);
-            if (!System.IO.Directory.Exists(Directory))
-                System.IO.Directory.CreateDirectory(Directory);
 
-            if (DefaultTranslations != null | DefaultTranslations.Count() != 0)
+            int lastUnderscore = Name.LastIndexOf('_');
+            if (lastUnderscore > 0 && int.TryParse(Name.Substring(lastUnderscore + 1), out _))
+                Name = Name.Substring(0, lastUnderscore);
+
+            Directory = Path.Combine(Core.Environment.PluginsDirectory, Name);
+
+            if (IsDefaultTranslationsOverridden(GetType()) && DefaultTranslations != null && DefaultTranslations.Count() != 0)
             {
                 translations = new XMLFileAsset<TranslationList>(Path.Combine(Directory,String.Format(Environment.PluginTranslationFileTemplate, Name, R.Settings.Instance.LanguageCode)), new Type[] { typeof(TranslationList), typeof(TranslationListEntry) }, DefaultTranslations);
                 DefaultTranslations.AddUnknownEntries(translations);
@@ -98,11 +107,11 @@ namespace Rocket.Core.Plugins
             return Rocket.Core.R.Plugins.GetPlugin(plugin) != null;
         }
 
-        public delegate void ExecuteDependencyCodeDelegate(IRocketPlugin plugin); 
+        public delegate void ExecuteDependencyCodeDelegate(IRocketPlugin plugin);
         public static void ExecuteDependencyCode(string plugin,ExecuteDependencyCodeDelegate a)
         {
             IRocketPlugin p = Rocket.Core.R.Plugins.GetPlugin(plugin);
-            if (p != null) 
+            if (p != null)
                 a(p);
         }
 
@@ -120,7 +129,8 @@ namespace Rocket.Core.Plugins
         public virtual void LoadPlugin()
         {
             Logging.Logger.Log("\n[loading] " + Name, ConsoleColor.Cyan);
-            translations.Load();
+            if (translations != null)
+                translations.Load();
             R.Commands.RegisterFromAssembly(Assembly);
 
             try
@@ -140,7 +150,7 @@ namespace Rocket.Core.Plugins
                     Logging.Logger.LogError("Failed to unload " + Name + ":" + ex1.ToString());
                 }
             }
-            
+
             bool cancelLoading = false;
             if (OnPluginLoading != null)
             {

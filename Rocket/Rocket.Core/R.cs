@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 using Rocket.Core.RCON;
 using Rocket.API;
@@ -29,7 +29,7 @@ namespace Rocket.Core
         public static IRocketPermissionsProvider Permissions = null;
         public static RocketPluginManager Plugins = null;
         public static RocketCommandManager Commands = null;
-        
+
         private static readonly TranslationList defaultTranslations = new TranslationList(){
                 {"rocket_join_public","{0} connected to the server" },
                 {"rocket_leave_public","{0} disconnected from the server"},
@@ -43,7 +43,7 @@ namespace Rocket.Core
                 {"command_no_permission","You do not have permissions to execute this command."},
                 {"command_cooldown","You have to wait {0} seconds before you can use this command again."}
         };
-         
+
         private void Awake()
         {
             Instance = this;
@@ -58,7 +58,7 @@ namespace Rocket.Core
         }
 
         internal void Initialize()
-        {   
+        {
             Environment.Initialize();
             try
             {
@@ -68,15 +68,20 @@ namespace Rocket.Core
                     gameObject.TryAddComponent<AutomaticShutdownWatchdog>();
                     if(Settings.Instance.RCON.Enabled) gameObject.TryAddComponent<RCONServer>();
                 };
-                
+
                 Settings = new XMLFileAsset<RocketSettings>(Environment.SettingsFile);
                 Translation = new XMLFileAsset<TranslationList>(String.Format(Environment.TranslationFile, Settings.Instance.LanguageCode), new Type[] { typeof(TranslationList), typeof(TranslationListEntry) }, defaultTranslations);
                 defaultTranslations.AddUnknownEntries(Translation);
-                Permissions = gameObject.TryAddComponent<RocketPermissionsManager>();
-                Plugins = gameObject.TryAddComponent<RocketPluginManager>();
-                Commands = gameObject.TryAddComponent<RocketCommandManager>();
 
-                // Load Commands from Rocket.Core.Commands.
+                var permissionsManager = new RocketPermissionsManager();
+                Permissions = permissionsManager;
+                Commands = new RocketCommandManager();
+                Plugins = new RocketPluginManager();
+
+                permissionsManager.Initialize();
+                Commands.Initialize();
+                Plugins.Initialize();
+
                 Commands.RegisterFromAssembly(Assembly.GetExecutingAssembly());
 
                 if (Settings.Instance.MaxFrames < 10 && Settings.Instance.MaxFrames != -1) Settings.Instance.MaxFrames = 10;

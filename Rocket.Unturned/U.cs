@@ -106,10 +106,15 @@ namespace Rocket.Unturned
                 { "command_p_group_player_removed","{0} was removed from from the group {1}"},
                 { "command_p_unknown_error","Unknown error"},
                 { "command_p_player_not_found","{0} was not found"},
-                { "command_p_group_not_found","{1} was not found"},
                 { "command_p_duplicate_entry","{0} is already in the group {1}"},
                 { "command_p_permissions_reload","Permissions reloaded"},
                 { "command_rocket_plugin_not_found","Plugin {0} not found"},
+                { "command_rm_reloading_all","Reloading all plugins..."},
+                { "command_rm_reloading","Reloading {0}..."},
+                { "command_rm_done","Done."},
+                { "command_rm_cancelled","Cancelled."},
+                { "command_rm_no_session","No active session. Use /rm list first."},
+                { "command_rm_invalid","Invalid selection."},
                 { "command_clear_success","You successfully cleared {0} items"},
                 { "command_more_usage", "Usage: /more <amount>" },
                 { "command_more_dequipped", "No item being held in hands." },
@@ -247,7 +252,7 @@ namespace Rocket.Unturned
         {
             CommandWindow.onCommandWindowInputted += (string text, ref bool shouldExecuteCommand) =>
             {
-                if (text.StartsWith("/")) text.Substring(1);
+                if (text.StartsWith("/")) text = text.Substring(1);
                 if (R.Commands != null) R.Commands.Execute(new ConsolePlayer(), text);
                 shouldExecuteCommand = false;
             };
@@ -257,13 +262,6 @@ namespace Rocket.Unturned
                 Core.Logging.Logger.ExternalLog(text, color);
             };
 
-            /*
-            SteamChannel.onTriggerReceive += (SteamChannel channel, CSteamID steamID, byte[] packet, int offset, int size) =>
-             {
-                 UnturnedPlayerEvents.TriggerReceive(channel, steamID, packet, offset, size);
-             };
-             */
-             
             // Replacements for Rocket usage of onTriggerSend:
             SDG.Unturned.Player.onPlayerStatIncremented += UnturnedPlayerEvents.InternalOnPlayerStatIncremented;
             PlayerClothing.OnShirtChanged_Global += UnturnedPlayerEvents.InternalOnShirtChanged;
@@ -290,7 +288,7 @@ namespace Rocket.Unturned
             {
                 if (text.StartsWith("/"))
                 {
-                    text.Substring(1);
+                    text = text.Substring(1);
                     if (R.Commands != null && UnturnedPermissions.CheckPermissions(player, text))
                     {
                         R.Commands.Execute(UnturnedPlayer.FromSteamPlayer(player), text);

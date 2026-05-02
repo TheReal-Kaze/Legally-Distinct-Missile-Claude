@@ -41,28 +41,15 @@ namespace Rocket.Core.Logging
             {
                 LogEntry le = null;
 
-                bool skipEmptyCheck = false;
                 lock (logEntryQueueLock)
                 {
-                    if (logEntryQueue.Count <= 0) //if queue is empty than BW is done
+                    if (logEntryQueue.Count <= 0)
                         return;
-                    else if (logEntryQueue.Count > 1) //if greater than 1 we can skip checking to see if anything has been enqueued during the logging operation
-                        skipEmptyCheck = true;
 
-                    //dequeue the LogEntry that will be written to the log
                     le = logEntryQueue.Dequeue();
                 }
 
                 processLog(le);
-
-                if (skipEmptyCheck) //if LogEntryQueue.Count was > 1 before we wrote the last LogEntry we know to continue without double checking
-                {
-                    lock (logEntryQueueLock)
-                    {
-                        if (logEntryQueue.Count <= 0) //if queue is still empty than BW is done
-                            return;
-                    }
-                }
             }
         }
         private void processLog(LogEntry entry) {

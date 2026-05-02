@@ -18,7 +18,7 @@ namespace Rocket.Core.RCON
         private TcpListener listener;
         private bool exiting = false;
         private Thread waitingThread;
-        private static int instanceID = 0;
+        private static int instanceID;
 
         private static Queue<string> commands = new Queue<string>();
 
@@ -33,8 +33,8 @@ namespace Rocket.Core.RCON
             {
                 while (!exiting)
                 {
-                    instanceID++;
-                    RCONConnection newclient = new RCONConnection(listener.AcceptTcpClient(), instanceID);
+                    int id = Interlocked.Increment(ref instanceID);
+                    RCONConnection newclient = new RCONConnection(listener.AcceptTcpClient(), id);
                     clients.Add(newclient);
                     newclient.Send("RocketRcon v" + Assembly.GetExecutingAssembly().GetName().Version + "\r\n");
                     ThreadPool.QueueUserWorkItem(handleConnection, newclient);
@@ -112,7 +112,8 @@ namespace Rocket.Core.RCON
                             newclient.Send("Syntax: login <password>\r\n");
                         continue;
                     }
-                    if (command.Split(' ').Length > 1 && command.Split(' ')[0] == "login")
+                    string[] commandParts = command.Split(' ');
+                    if (commandParts.Length > 1 && commandParts[0] == "login")
                     {
                         if (newclient.Authenticated)
                         {
@@ -121,8 +122,7 @@ namespace Rocket.Core.RCON
                         }
                         else
                         {
-
-                            if (command.Split(' ')[1] == R.Settings.Instance.RCON.Password)
+                            if (commandParts[1] == R.Settings.Instance.RCON.Password)
                             {
                                 newclient.Authenticated = true;
                                 //newclient.Send("Success: You have logged in!\r\n");

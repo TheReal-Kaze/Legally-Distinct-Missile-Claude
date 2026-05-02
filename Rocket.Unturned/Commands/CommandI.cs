@@ -73,7 +73,7 @@ namespace Rocket.Unturned.Commands
 
             Asset a = SDG.Unturned.Assets.find(EAssetType.ITEM,id);
 
-            if (command.Length == 2 && !byte.TryParse(command[1].ToString(), out amount) || a == null)
+            if (a == null || (command.Length == 2 && !byte.TryParse(command[1].ToString(), out amount)))
             {
                 UnturnedChat.Say(player, U.Translate("command_generic_invalid_parameter"));
                 throw new WrongUsageOfCommandException(caller, this);
